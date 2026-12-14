@@ -53,6 +53,47 @@ export function determineSpecificType(value: unknown): string {
 	}
 }
 
+/** Formats a primitive the way Node's `util.inspect` does, and describes anything else. */
+function inspect(value: unknown): string {
+	if (Object.is(value, -0)) return '-0';
+
+	switch (typeof value) {
+		case 'string': {
+			if (!value.includes("'")) return `'${value}'`;
+			if (!value.includes('"')) return `"${value}"`;
+			if (!value.includes('`') && !value.includes('${')) return `\`${value}\``;
+			return `'${value.replaceAll("'", "\\'")}'`;
+		}
+		case 'bigint':
+			return `${value}n`;
+		case 'symbol':
+			return value.toString();
+		case 'function':
+			return `[Function: ${value.name || '(anonymous)'}]`;
+		case 'object':
+			return value === null ? 'null' : determineSpecificType(value);
+		default:
+			return String(value);
+	}
+}
+
+/** Groups the digits of an integer with `_`, e.g. `4_294_967_296`. */
+function addNumericalSeparator(value: string): string {
+	let result = '';
+	let i = value.length;
+	const start = value[0] == '-' ? 1 : 0;
+	for (; i >= start + 4; i -= 3) result = `_${value.slice(i - 3, i)}${result}`;
+	return value.slice(0, i) + result;
+}
+
+/** Formats a value the way Node's `ERR_OUT_OF_RANGE` does. */
+function inspectRange(value: unknown): string {
+	if (typeof value == 'number' && Number.isInteger(value) && Math.abs(value) > 2 ** 32) return addNumericalSeparator(String(value));
+	if (typeof value != 'bigint') return inspect(value);
+	const digits = String(value);
+	return (value > 2n ** 32n || value < -(2n ** 32n) ? addNumericalSeparator(digits) : digits) + 'n';
+}
+
 /* Node reports its errors as `Name [CODE]: message` while leaving `name` alone, and carries
    the code on a `code` property. These three bases supply that over each built-in error type. */
 
@@ -156,7 +197,7 @@ export class ERR_INVALID_ARG_TYPE extends CodedTypeError {
 export class ERR_INVALID_ARG_VALUE extends CodedTypeError {
 	public readonly code = 'ERR_INVALID_ARG_VALUE';
 	public constructor(name: string, value: unknown, reason: string = 'is invalid') {
-		super(`The ${name.includes('.') ? 'property' : 'argument'} '${name}' ${reason}. Received ${determineSpecificType(value)}`);
+		super(`The ${name.includes('.') ? 'property' : 'argument'} '${name}' ${reason}. Received ${inspect(value)}`);
 	}
 }
 
@@ -178,7 +219,7 @@ export class ERR_MISSING_ARGS extends CodedTypeError {
 export class ERR_OUT_OF_RANGE extends CodedRangeError {
 	public readonly code = 'ERR_OUT_OF_RANGE';
 	public constructor(name: string, range: string, input: unknown) {
-		super(`The value of "${name}" is out of range. It must be ${range}. Received ${determineSpecificType(input)}`);
+		super(`The value of "${name}" is out of range. It must be ${range}. Received ${inspectRange(input)}`);
 	}
 }
 
